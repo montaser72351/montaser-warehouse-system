@@ -1,0 +1,221 @@
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Montaser Warehouse — بحث تجريبي</title>
+<style>*{box-sizing:border-box}body{margin:0;font-family:system-ui,Tahoma,Arial;background:#0f172a;color:#e2e8f0;padding:18px}.wrap{max-width:760px;margin:auto}.badge{background:#1e3a5f;color:#93c5fd;border-radius:999px;padding:4px 12px;font-size:13px}h1{font-size:28px}.card{background:#111c33;border:1px solid #26365c;border-radius:18px;padding:20px;margin-top:16px}label{display:block;margin:12px 0 6px;font-weight:700}input,select{width:100%;padding:14px;border-radius:12px;border:1px solid #334155;background:#0b1224;color:#fff;font-size:16px}input.ltr{direction:ltr;text-align:left}button{width:100%;margin-top:16px;padding:14px;border:0;border-radius:12px;background:#2563eb;color:#fff;font-size:17px;font-weight:800}button.sec{background:#334155}.hidden{display:none}.msg{margin-top:14px;padding:12px;border-radius:12px;display:none;line-height:1.7}.err{display:block;background:#451a1a;color:#fecaca}.ok{display:block;background:#123524;color:#bbf7d0}.item{background:#0b1224;border:1px solid #26365c;border-radius:14px;padding:16px;margin-top:12px}.code{direction:ltr;text-align:left;font-weight:800;font-size:18px;word-break:break-all}.loc{margin-top:8px;color:#93c5fd;font-size:18px;font-weight:700}.muted{color:#94a3b8;line-height:1.7}.row{display:flex;gap:10px}.row input{flex:1}.row button{width:auto;margin-top:0;white-space:nowrap;padding:14px 16px}#camWrap{margin-top:14px}video{width:100%;border-radius:14px;background:#000;aspect-ratio:4/3;object-fit:cover}</style></head>
+<body><main class="wrap"><span class="badge">نسخة تطوير — البحث وإدارة الأصناف</span><h1>Montaser Warehouse</h1>
+<section id="loginBox" class="card"><p class="muted">سجل دخولك للبحث في بيانات Supabase.</p>
+<label>البريد الإلكتروني</label><input id="email" class="ltr" type="email" autocomplete="username">
+<label>كلمة المرور</label><input id="password" class="ltr" type="password" autocomplete="current-password">
+<button id="loginBtn">تسجيل الدخول</button></section>
+<section id="searchBox" class="card hidden"><div id="userEmail" class="muted" style="direction:ltr;text-align:left"></div>
+<label>ابحث بالكود أو الاسم أو الباركود</label><div class="row"><input id="q" placeholder="مثال: NR- أو اسم الصنف"><button id="scanBtn" type="button">مسح الباركود</button></div><div id="camWrap" class="hidden"><video id="cam" playsinline muted></video><button id="stopCamBtn" class="sec" type="button">إيقاف الكاميرا</button><p class="muted">وجّه الكاميرا نحو الباركود. إذا تعذرت الكاميرا اكتب الكود يدويًا في خانة البحث.</p></div><label>القسم</label><select id="section"><option value="">كل الأقسام</option></select><label>الموقع</label><select id="location"><option value="">كل المواقع</option></select>
+<button id="searchBtn">بحث</button><button id="addItemBtn" type="button">إضافة صنف جديد</button><button id="addLocBtn" type="button">إضافة موقع</button><button id="moveBtn" type="button">نقل صنف</button><div id="manage"></div><button id="logoutBtn" class="sec">تسجيل الخروج</button>
+<div id="results"></div></section>
+<div id="msg" class="msg"></div></main>
+<script>
+var URL_="https://hglvopedhejadgtrfxvr.supabase.co",KEY="sb_publishable_R3kK_IpFJXQnc-IL0_qxvA_nGRqPFKD";
+var $=function(s){return document.querySelector(s)},session=null;
+try{session=JSON.parse(localStorage.getItem("mw_session")||"null")}catch(e){}
+function show(t,ok){var m=$("#msg");m.textContent=t;m.className="msg "+(ok?"ok":"err")}
+function save(s){session=s;try{s?localStorage.setItem("mw_session",JSON.stringify(s)):localStorage.removeItem("mw_session")}catch(e){}}
+var allLocations=[];
+function fillLocations(){var sec=$("#section").value,loc=$("#location");loc.innerHTML='<option value="">كل المواقع</option>';allLocations.filter(function(l){return !sec||l.row_name===sec}).forEach(function(l){var v=l.stand_name+" — "+l.shelf_name;var o=document.createElement("option");o.value=v;o.textContent=(sec?"":l.row_name+" — ")+v;loc.appendChild(o)})}
+async function loadLocations(){if(allLocations.length)return;var out=await api("/rest/v1/locations?select=id,row_name,stand_name,shelf_name&order=row_name,stand_name,shelf_name&limit=500");if(out.r.status===401&&await refresh())out=await api("/rest/v1/locations?select=id,row_name,stand_name,shelf_name&order=row_name,stand_name,shelf_name&limit=500");if(!out.r.ok)return;allLocations=out.d||[];var secs=[...new Set(allLocations.map(function(l){return l.row_name}))];secs.forEach(function(x){var o=document.createElement("option");o.value=x;o.textContent=x;$("#section").appendChild(o)});fillLocations()}
+function render(u){$("#loginBox").classList.toggle("hidden",!!u);$("#searchBox").classList.toggle("hidden",!u);$("#userEmail").textContent=u&&u.email||"";if(u)loadLocations().catch(function(){})}
+async function api(path,opts){opts=opts||{};opts.headers=Object.assign({apikey:KEY,"Content-Type":"application/json"},opts.headers||{});if(session&&session.access_token)opts.headers.Authorization="Bearer "+session.access_token;var r=await fetch(URL_+path,opts);var d=null;try{d=await r.json()}catch(e){}return{r:r,d:d}}
+async function refresh(){if(!session||!session.refresh_token)return false;var out=await api("/auth/v1/token?grant_type=refresh_token",{method:"POST",body:JSON.stringify({refresh_token:session.refresh_token})});if(out.r.ok&&out.d&&out.d.access_token){save(out.d);return true}return false}
+$("#loginBtn").onclick=async function(){try{var out=await api("/auth/v1/token?grant_type=password",{method:"POST",body:JSON.stringify({email:$("#email").value.trim(),password:$("#password").value})});if(!out.r.ok)throw new Error((out.d&&(out.d.msg||out.d.message))||"فشل الدخول");save(out.d);render(out.d.user);show("تم تسجيل الدخول",1)}catch(e){show(e.message)}};
+$("#logoutBtn").onclick=async function(){try{await api("/auth/v1/logout",{method:"POST"})}catch(e){}stopCam();save(null);render(null);$("#results").innerHTML="";show("تم تسجيل الخروج",1)};
+function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
+async function search(){var q=$("#q").value.trim(),sec=$("#section").value,locF=$("#location").value;if(!q&&!sec&&!locF){show("اكتب كود أو اسم أو اختر فلتر");return}
+var like="*"+q.replace(/[%_*,()]/g,"")+"*";
+var or="or=(item_code.ilike."+encodeURIComponent(like)+",alternate_code.ilike."+encodeURIComponent(like)+",item_name.ilike."+encodeURIComponent(like)+",barcode.eq."+encodeURIComponent(q)+")";
+var path="/rest/v1/items?select=id,item_code,alternate_code,item_name,barcode,item_locations(location_id,locations(id,row_name,stand_name,shelf_name))"+(q?"&"+or:"")+"&limit=1000";
+var out=await api(path);if(out.r.status===401&&await refresh())out=await api(path);
+if(!out.r.ok){show("خطأ بحث: "+((out.d&&out.d.message)||out.r.status));return}
+var rows=(out.d||[]).map(function(it){it.item_locations=(it.item_locations||[]).filter(function(x){var l=x.locations||{};return (!sec||l.row_name===sec)&&(!locF||(l.stand_name+" — "+l.shelf_name)===locF)});return it}).filter(function(it){return (!sec&&!locF)||it.item_locations.length});if(!rows.length){$("#results").innerHTML='<p class="muted">لا نتائج</p>';show("لا نتائج",1);return}
+renderRows(rows);show("وجدت "+rows.length+" نتيجة",1)}
+var currentRows=[];function renderRows(rows){currentRows=rows;$("#results").innerHTML=rows.map(function(it){var locs=(it.item_locations||[]).map(function(x){var l=x.locations||{};return '<div class="loc">'+esc(l.row_name)+" — "+esc(l.stand_name)+" — "+esc(l.shelf_name)+"</div>"}).join("")||'<div class="loc">بدون موقع</div>';
+return '<div class="item"><div class="code">'+esc(it.item_code)+'</div>'+(it.alternate_code?'<div class="muted">بديل: <span dir="ltr">'+esc(it.alternate_code)+"</span></div>":"")+(it.item_name?'<div>'+esc(it.item_name)+"</div>":"")+(it.barcode?'<div class="muted">باركود: <span dir="ltr">'+esc(it.barcode)+"</span></div>":"")+locs+'<button type="button" data-edit="'+currentRows.indexOf(it)+'">تعديل صنف</button><button type="button" data-addloc="'+currentRows.indexOf(it)+'">إضافة موقع</button><button type="button" data-move="'+currentRows.indexOf(it)+'">نقل صنف</button></div>'}).join("");bindManage()}
+
+async function apiR(path,opts){var out=await api(path,opts);if(out.r.status===401&&await refresh())out=await api(path,opts);return out}
+function locLabel(l){return l.row_name+" — "+l.stand_name+" — "+l.shelf_name}
+function locOptions(sel){return '<option value="">اختر الموقع</option>'+allLocations.map(function(l){return '<option value="'+l.id+'"'+(l.id===sel?' selected':'')+'>'+esc(locLabel(l))+'</option>'}).join("")}
+async function dupCheck(code,barcode,excludeId,alt){
+ var checks=[["item_code",code,"الكود موجود أصلًا: "+code]];
+ if(barcode)checks.push(["barcode",barcode,"الباركود مرتبط أصلًا بصنف آخر"]);
+ if(alt)checks.push(["alternate_code",alt,"الكود البديل موجود أصلًا: "+alt]);
+ for(var i=0;i<checks.length;i++){
+  var out=await apiR("/rest/v1/items?select=id,item_code&"+checks[i][0]+"=eq."+encodeURIComponent(checks[i][1]));
+  if(!out.r.ok)throw new Error((out.d&&out.d.message)||"تعذر فحص التكرار");
+  var hit=(out.d||[]).filter(function(x){return x.id!==excludeId})[0];
+  if(hit)throw new Error(checks[i][0]==="barcode"?checks[i][2]+" ("+hit.item_code+")":checks[i][2]);
+ }
+}
+
+function secLocHtml(){var secs=[...new Set(allLocations.map(function(l){return l.row_name}))];return '<label>القسم</label><select id="mSec"><option value="">كل الأقسام</option>'+secs.map(function(x){return '<option>'+esc(x)+'</option>'}).join("")+'</select><label>الموقع الجديد</label><select id="mLoc">'+locOptions()+'</select>'}
+function bindSecLoc(){var sec=$("#mSec");if(!sec)return;sec.onchange=function(){$("#mLoc").innerHTML=locOptions();var keep=allLocations.filter(function(l){return !sec.value||l.row_name===sec.value}).map(function(l){return l.id});Array.prototype.forEach.call($("#mLoc").options,function(o){if(o.value&&keep.indexOf(o.value)<0)o.remove()})}}
+async function pickItemForm(mode){await loadLocations();
+ $("#manage").innerHTML='<div class="item"><h3>'+(mode==="add"?"إضافة موقع":"نقل صنف")+'</h3><label>ابحث عن الصنف بالكود أو الاسم</label><div class="row"><input id="pickQ" placeholder="كود الصنف أو اسمه"><button id="pickSearch" type="button">بحث</button></div><div id="pickResults"></div><button id="mCancel" class="sec" type="button">إلغاء</button></div>';
+ $("#mCancel").onclick=closeManage;bindSecLoc();
+ async function go(){var q=$("#pickQ").value.trim();if(!q){show("اكتب كود الصنف أو اسمه");return}
+  var like="*"+q.replace(/[%_*,()]/g,"")+"*";
+  var path="/rest/v1/items?select=id,item_code,alternate_code,item_name,barcode,item_locations(location_id,locations(id,row_name,stand_name,shelf_name))&or=(item_code.ilike."+encodeURIComponent(like)+",alternate_code.ilike."+encodeURIComponent(like)+",item_name.ilike."+encodeURIComponent(like)+")&limit=20";
+  var out=await apiR(path);if(!out.r.ok){show("خطأ بحث: "+((out.d&&out.d.message)||out.r.status));return}
+  var rows=out.d||[];if(!rows.length){$("#pickResults").innerHTML='<p class="muted">لا نتائج</p>';return}
+  $("#pickResults").innerHTML=rows.map(function(it,i){var locs=(it.item_locations||[]).map(function(x){return esc(locLabel(x.locations||{}))}).join("، ")||"بدون موقع";return '<div class="item"><div class="code">'+esc(it.item_code)+'</div>'+(it.item_name?'<div>'+esc(it.item_name)+'</div>':"")+'<div class="loc">'+locs+'</div><button type="button" data-pick="'+i+'">اختيار هذا الصنف</button></div>'}).join("");
+  Array.prototype.forEach.call(document.querySelectorAll("[data-pick]"),function(b){b.onclick=function(){var it=rows[+b.getAttribute("data-pick")];if(mode==="add")addLocForm(it);else moveForm(it)}});
+ }
+ $("#pickSearch").onclick=function(){go().catch(function(e){show(e.message)})};
+ $("#pickQ").addEventListener("keydown",function(e){if(e.key==="Enter")go()});
+}
+$("#addLocBtn").onclick=function(){pickItemForm("add")};
+$("#moveBtn").onclick=function(){pickItemForm("move")};
+function closeManage(){$("#manage").innerHTML=""}
+function bindManage(){
+ [["data-edit",editForm],["data-addloc",addLocForm],["data-move",moveForm]].forEach(function(pair){
+  Array.prototype.forEach.call(document.querySelectorAll("["+pair[0]+"]"),function(b){b.onclick=function(){pair[1](currentRows[+b.getAttribute(pair[0])])}});
+ });
+}
+$("#addItemBtn").onclick=async function(){await loadLocations();
+ $("#manage").innerHTML='<div class="item"><h3>إضافة صنف جديد</h3><label>الكود *</label><input id="mCode" class="ltr"><label>الكود البديل</label><input id="mAlt" class="ltr"><label>الاسم</label><input id="mName"><label>الباركود (اختياري)</label><input id="mBarcode" class="ltr"><label>القسم / الموقع</label><select id="mLoc">'+locOptions()+'</select><button id="mSave" type="button">حفظ الصنف</button><button id="mCancel" class="sec" type="button">إلغاء</button></div>';
+ $("#mCancel").onclick=closeManage;bindSecLoc();
+ $("#mSave").onclick=async function(){try{
+  var code=$("#mCode").value.trim(),barcode=$("#mBarcode").value.trim()||null;
+  if(!code){show("اكتب كود الصنف");return}
+  await dupCheck(code,barcode,null);
+  if(!confirm("إضافة الصنف "+code+"؟"))return;
+  var out=await apiR("/rest/v1/items",{method:"POST",headers:{Prefer:"return=representation"},body:JSON.stringify({item_code:code,alternate_code:$("#mAlt").value.trim()||null,item_name:$("#mName").value.trim()||null,barcode:barcode})});
+  if(!out.r.ok)throw new Error(out.r.status===409?"الكود أو الباركود مكرر":((out.d&&out.d.message)||out.r.status));
+  var loc=$("#mLoc").value;
+  if(loc&&out.d&&out.d[0]){var o2=await apiR("/rest/v1/item_locations",{method:"POST",headers:{Prefer:"return=representation"},body:JSON.stringify({item_id:out.d[0].id,location_id:loc})});if(!o2.r.ok)throw new Error("حُفظ الصنف لكن تعذر ربط الموقع: "+((o2.d&&o2.d.message)||o2.r.status))}
+  closeManage();show("تمت إضافة الصنف "+code,1);$("#q").value=code;search();
+ }catch(e){show(e.message)}};
+};
+async function editForm(it){
+ try{var fresh=await apiR("/rest/v1/items?select=id,item_code,alternate_code,item_name,barcode,item_locations(location_id,locations(id,row_name,stand_name,shelf_name))&id=eq."+encodeURIComponent(it.id));if(fresh.r.ok&&fresh.d&&fresh.d[0])it=fresh.d[0]}catch(e){}
+ var locs=(it.item_locations||[]).map(function(x){return x.locations||{}}).filter(function(l){return l.row_name});
+ var secs=[...new Set(locs.map(function(l){return l.row_name}))];
+ var locText=locs.length?locs.map(function(l){return esc(locLabel(l))}).join("<br>"):"بدون موقع";
+ $("#manage").innerHTML='<div class="item"><h3>تعديل صنف</h3><p class="muted">البيانات الحالية ظاهرة في الخانات. تعديل البيانات لا يغيّر مواقع الصنف.</p><label>اسم الصنف</label><input id="mName" value="'+esc(it.item_name||"")+'"><label>الكود *</label><input id="mCode" class="ltr" value="'+esc(it.item_code)+'"><label>الكود البديل</label><input id="mAlt" class="ltr" value="'+esc(it.alternate_code||"")+'"><label>القسم الحالي</label><input id="mSection" value="'+esc(secs.join("، ")||"بدون قسم")+'" readonly><label>الباركود</label><input id="mBarcode" class="ltr" value="'+esc(it.barcode||"")+'"><label>المواقع الحالية (لن تتغير)</label><div class="loc">'+locText+'</div><button id="mSave" type="button">حفظ التعديل</button><button id="mCancel" class="sec" type="button">إلغاء</button></div>';
+ $("#mCancel").onclick=closeManage;
+ $("#mSave").onclick=async function(){try{
+  var code=$("#mCode").value.trim(),alt=$("#mAlt").value.trim()||null,name=$("#mName").value.trim()||null,barcode=$("#mBarcode").value.trim()||null;
+  if(!code){show("اكتب كود الصنف");return}
+  if(code===it.item_code&&alt===(it.alternate_code||null)&&name===(it.item_name||null)&&barcode===(it.barcode||null)){show("لا توجد تغييرات لحفظها",1);return}
+  await dupCheck(code,barcode,it.id,alt!==(it.alternate_code||null)?alt:null);
+  if(!confirm("تأكيد حفظ تعديل الصنف؟\nالكود: "+it.item_code+" ← "+code+"\nالاسم: "+(it.item_name||"—")+" ← "+(name||"—")+"\nالباركود: "+(it.barcode||"—")+" ← "+(barcode||"—")+"\nالمواقع لن تتغير."))return;
+  var out=await apiR("/rest/v1/items?id=eq."+encodeURIComponent(it.id),{method:"PATCH",headers:{Prefer:"return=representation"},body:JSON.stringify({item_code:code,alternate_code:alt,item_name:name,barcode:barcode})});
+  if(!out.r.ok)throw new Error(out.r.status===409?"الكود أو الكود البديل أو الباركود مكرر، لم يتم الحفظ":((out.d&&out.d.message)||out.r.status));
+  if(!out.d||!out.d.length)throw new Error("لم يتم حفظ التعديل، حدّث البحث وحاول مرة أخرى");
+  closeManage();show("تم تعديل الصنف "+code+" ومواقعه كما هي",1);$("#q").value=code;$("#section").value="";fillLocations();$("#location").value="";search();
+ }catch(e){show(e.message)}};
+}
+async function addLocForm(it){await loadLocations();
+ var secs=[...new Set(allLocations.map(function(l){return l.row_name}))];
+ $("#manage").innerHTML='<div class="item"><h3>إضافة موقع جديد</h3><div class="code">'+esc(it.item_code)+'</div><p class="muted">ينشئ موقع تخزين جديدًا غير موجود، ويربطه بالصنف مع بقاء مواقعه السابقة كما هي.</p><label>القسم / الصف *</label><input id="nRow" list="rowList" placeholder="مثال: الصف التاسع"><datalist id="rowList">'+secs.map(function(x){return '<option value="'+esc(x)+'">'}).join("")+'</datalist><label>الستاند *</label><input id="nStand" placeholder="مثال: ستاند 1"><label>الرف *</label><input id="nShelf" placeholder="مثال: رف 1 (الأسفل)"><label>كود الموقع (اختياري)</label><input id="nCode" class="ltr"><label>ملاحظات (اختياري)</label><input id="nNotes"><button id="mSave" type="button">إنشاء الموقع وربط الصنف</button><button id="mCancel" class="sec" type="button">إلغاء</button></div>';
+ $("#mCancel").onclick=closeManage;
+ $("#mSave").onclick=async function(){try{
+  var row=$("#nRow").value.trim(),stand=$("#nStand").value.trim(),shelf=$("#nShelf").value.trim(),code=$("#nCode").value.trim()||null,notes=$("#nNotes").value.trim()||null;
+  if(!row||!stand||!shelf){show("اكتب القسم والستاند والرف");return}
+  var norm=function(x){return String(x||"").trim().replace(/\s+/g," ").toLowerCase()};
+  if(allLocations.some(function(l){return norm(l.row_name)===norm(row)&&norm(l.stand_name)===norm(stand)&&norm(l.shelf_name)===norm(shelf)})){show("هذا الموقع مسجل بالفعل، لم يتم إنشاء موقع مكرر");return}
+  var chk=await apiR("/rest/v1/locations?select=id,row_name,stand_name,shelf_name&row_name=eq."+encodeURIComponent(row)+"&stand_name=eq."+encodeURIComponent(stand)+"&shelf_name=eq."+encodeURIComponent(shelf));
+  if(!chk.r.ok)throw new Error((chk.d&&chk.d.message)||"تعذر فحص تكرار الموقع");
+  if(chk.d&&chk.d.length){show("هذا الموقع مسجل بالفعل، لم يتم إنشاء موقع مكرر");return}
+  if(code){var chk2=await apiR("/rest/v1/locations?select=id&location_code=eq."+encodeURIComponent(code));if(chk2.d&&chk2.d.length){show("كود الموقع مسجل بالفعل، لم يتم الإنشاء");return}}
+  if(!confirm("إنشاء موقع جديد: "+row+" — "+stand+" — "+shelf+" وربطه بالصنف "+it.item_code+"؟"))return;
+  var out=await apiR("/rest/v1/locations",{method:"POST",headers:{Prefer:"return=representation"},body:JSON.stringify({row_name:row,stand_name:stand,shelf_name:shelf,location_code:code,notes:notes})});
+  if(!out.r.ok)throw new Error(out.r.status===409?"هذا الموقع أو كوده مسجل بالفعل، لم يتم إنشاء مكرر":((out.d&&out.d.message)||out.r.status));
+  if(!out.d||!out.d[0])throw new Error("لم يرجع الموقع الجديد من القاعدة");
+  var newLoc=out.d[0];
+  var o2=await apiR("/rest/v1/item_locations",{method:"POST",headers:{Prefer:"return=representation"},body:JSON.stringify({item_id:it.id,location_id:newLoc.id})});
+  if(!o2.r.ok)throw new Error("أُنشئ الموقع لكن تعذر ربط الصنف به: "+((o2.d&&o2.d.message)||o2.r.status));
+  allLocations.push(newLoc);
+  if(secs.indexOf(row)<0){var o=document.createElement("option");o.value=row;o.textContent=row;$("#section").appendChild(o)}
+  fillLocations();
+  closeManage();show("تم إنشاء الموقع الجديد وربط الصنف به، ومواقعه السابقة باقية",1);$("#q").value=it.item_code;$("#section").value="";fillLocations();$("#location").value="";search();
+ }catch(e){show(e.message)}};
+}
+async function moveForm(it){await loadLocations();
+ var cur=(it.item_locations||[]).filter(function(x){return x.location_id});
+ if(!cur.length){show("الصنف بدون موقع حالي، استخدم إضافة موقع");return}
+ $("#manage").innerHTML='<div class="item"><h3>نقل صنف</h3><div class="code">'+esc(it.item_code)+'</div><label>من موقع</label><select id="mFrom">'+cur.map(function(x){return '<option value="'+x.location_id+'">'+esc(locLabel(x.locations||{}))+'</option>'}).join("")+'</select>'+secLocHtml()+'<button id="mSave" type="button">نقل الصنف</button><button id="mCancel" class="sec" type="button">إلغاء</button></div>';
+ $("#mCancel").onclick=closeManage;bindSecLoc();
+ $("#mSave").onclick=async function(){try{
+  var from=$("#mFrom").value,to=$("#mLoc").value;
+  if(!to){show("اختر الموقع الجديد");return}
+  if(from===to){show("الموقع الجديد هو نفسه الحالي");return}
+  if(cur.some(function(x){return x.location_id===to})){show("الصنف موجود في الموقع الجديد أصلًا");return}
+  if(!confirm("تأكيد نقل الصنف "+it.item_code+" إلى الموقع الجديد؟"))return;
+  var out=await apiR("/rest/v1/item_locations?item_id=eq."+encodeURIComponent(it.id)+"&location_id=eq."+encodeURIComponent(from),{method:"PATCH",headers:{Prefer:"return=representation"},body:JSON.stringify({location_id:to})});
+  if(!out.r.ok)throw new Error(out.r.status===409?"الصنف موجود في الموقع الجديد أصلًا":((out.d&&out.d.message)||out.r.status));
+  if(!out.d||!out.d.length)throw new Error("لم يتم النقل، حدّث البحث وحاول مرة أخرى");
+  closeManage();show("تم نقل الصنف",1);search();
+ }catch(e){show(e.message)}};
+}
+
+var pendingBarcode="";
+async function searchBarcode(code){pendingBarcode=code;var path="/rest/v1/items?select=id,item_code,alternate_code,item_name,barcode,item_locations(location_id,locations(id,row_name,stand_name,shelf_name))&barcode=eq."+encodeURIComponent(code);
+var out=await api(path);if(out.r.status===401&&await refresh())out=await api(path);
+if(!out.r.ok){show("خطأ بحث الباركود: "+((out.d&&out.d.message)||out.r.status));return}
+if(out.d&&out.d.length){renderRows(out.d);show("وجدت الصنف المرتبط بالباركود",1);return}
+$("#results").innerHTML='<div class="item"><div class="loc">هذا الباركود غير مرتبط بأي صنف</div><div class="muted">الباركود: <span dir="ltr">'+esc(code)+'</span></div><label>ابحث عن الصنف لربطه</label><div class="row"><input id="linkQ" placeholder="كود الصنف أو اسمه"><button id="linkSearchBtn" type="button">بحث</button></div><div id="linkResults"></div></div>';
+show("هذا الباركود غير مرتبط بأي صنف");
+$("#linkSearchBtn").onclick=function(){linkSearch().catch(function(e){show("تعذر الاتصال: "+e.message)})};
+$("#linkQ").addEventListener("keydown",function(e){if(e.key==="Enter")$("#linkSearchBtn").click()})}
+async function linkSearch(){var q=$("#linkQ").value.trim();if(!q){show("اكتب كود الصنف أو اسمه");return}
+var like="*"+q.replace(/[%_*,()]/g,"")+"*";
+var path="/rest/v1/items?select=id,item_code,item_name,barcode,item_locations(location_id,locations(id,row_name,stand_name,shelf_name))&or=(item_code.ilike."+encodeURIComponent(like)+",alternate_code.ilike."+encodeURIComponent(like)+",item_name.ilike."+encodeURIComponent(like)+")&limit=20";
+var out=await api(path);if(out.r.status===401&&await refresh())out=await api(path);
+if(!out.r.ok){show("خطأ بحث: "+((out.d&&out.d.message)||out.r.status));return}
+var rows=out.d||[];if(!rows.length){$("#linkResults").innerHTML='<p class="muted">لا نتائج</p>';return}
+$("#linkResults").innerHTML=rows.map(function(it,i){var locs=(it.item_locations||[]).map(function(x){var l=x.locations||{};return esc(l.row_name)+" — "+esc(l.stand_name)+" — "+esc(l.shelf_name)}).join("، ");
+return '<div class="item"><div class="code">'+esc(it.item_code)+'</div>'+(it.item_name?'<div>'+esc(it.item_name)+"</div>":"")+'<div class="loc">'+locs+'</div>'+(it.barcode?'<div class="muted">له باركود مسجل: <span dir="ltr">'+esc(it.barcode)+'</span></div>':'<button type="button" data-link="'+i+'">ربط الباركود بهذا الصنف</button>')+"</div>"}).join("");
+Array.prototype.forEach.call(document.querySelectorAll("[data-link]"),function(b){b.onclick=function(){linkBarcode(rows[+b.getAttribute("data-link")]).catch(function(e){show("تعذر الربط: "+e.message)})}})}
+async function linkBarcode(it){if(!pendingBarcode)return;
+if(!confirm("ربط الباركود "+pendingBarcode+" بالصنف "+it.item_code+"؟"))return;
+// recheck not linked elsewhere
+var chk=await api("/rest/v1/items?select=item_code&barcode=eq."+encodeURIComponent(pendingBarcode));
+if(chk.d&&chk.d.length){show("هذا الباركود مرتبط أصلًا بالصنف "+chk.d[0].item_code);return}
+var out=await api("/rest/v1/items?id=eq."+encodeURIComponent(it.id)+"&barcode=is.null",{method:"PATCH",headers:{Prefer:"return=representation"},body:JSON.stringify({barcode:pendingBarcode})});
+if(out.r.status===401&&await refresh())out=await api("/rest/v1/items?id=eq."+encodeURIComponent(it.id)+"&barcode=is.null",{method:"PATCH",headers:{Prefer:"return=representation"},body:JSON.stringify({barcode:pendingBarcode})});
+if(!out.r.ok){show(out.r.status===409?"هذا الباركود مرتبط بصنف آخر، لم يتم الربط":"خطأ ربط: "+((out.d&&out.d.message)||out.r.status));return}
+if(!out.d||!out.d.length){show("الصنف له باركود مسجل أصلًا، لم يتم الربط");return}
+show("تم ربط الباركود بالصنف "+it.item_code,1);searchBarcode(pendingBarcode)}
+
+var camStream=null,camTimer=null,zxingReader=null,scanning=false;
+function stopCam(){scanning=false;if(camTimer){clearInterval(camTimer);camTimer=null}if(zxingReader){try{zxingReader.reset()}catch(e){}zxingReader=null}if(camStream){camStream.getTracks().forEach(function(t){t.stop()});camStream=null}var v=$("#cam");if(v)v.srcObject=null;$("#camWrap").classList.add("hidden")}
+function onBarcode(code){code=String(code||"").trim();if(!code)return;stopCam();$("#q").value=code;$("#section").value="";fillLocations();$("#location").value="";show("تمت قراءة الباركود: "+code+" — جارٍ البحث",1);searchBarcode(code).catch(function(e){show("تعذر الاتصال: "+e.message)})}
+function loadZXing(){return new Promise(function(res,rej){if(window.ZXing)return res();var sc=document.createElement("script");sc.src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js";sc.onload=function(){window.ZXing?res():rej(new Error("zxing"))};sc.onerror=function(){rej(new Error("zxing"))};document.head.appendChild(sc)})}
+async function startCam(){
+ if(scanning){stopCam();return}
+ if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){show("الكاميرا غير متاحة هنا. اكتب الكود يدويًا في خانة البحث.");return}
+ try{
+  camStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:"environment"}},audio:false});
+ }catch(e){show("تعذر فتح الكاميرا ("+(e.name||e.message)+"). اسمح بالكاميرا أو اكتب الكود يدويًا.");return}
+ scanning=true;$("#camWrap").classList.remove("hidden");var v=$("#cam");v.srcObject=camStream;
+ try{await v.play()}catch(e){}
+ show("الكاميرا تعمل… وجّهها نحو الباركود",1);
+ if("BarcodeDetector" in window){
+  try{
+   var formats=["ean_13","ean_8","upc_a","upc_e","code_128","code_39","code_93","itf","codabar","qr_code","data_matrix"];
+   var supported=await BarcodeDetector.getSupportedFormats().catch(function(){return formats});
+   var det=new BarcodeDetector({formats:formats.filter(function(f){return supported.indexOf(f)>=0})});
+   camTimer=setInterval(async function(){if(!scanning)return;try{var codes=await det.detect(v);if(codes&&codes.length&&codes[0].rawValue)onBarcode(codes[0].rawValue)}catch(e){}},350);
+   return;
+  }catch(e){}
+ }
+ try{
+  await loadZXing();
+  zxingReader=new ZXing.BrowserMultiFormatReader();
+  zxingReader.decodeFromVideoElement(v,function(result){if(result&&scanning)onBarcode(result.getText())});
+ }catch(e){show("قارئ الباركود غير مدعوم في هذا المتصفح. جرّب Chrome أو اكتب الكود يدويًا.");stopCam()}
+}
+$("#scanBtn").onclick=function(){startCam()};
+$("#stopCamBtn").onclick=function(){stopCam();show("أوقفت الكاميرا. تقدر تكتب الكود يدويًا.",1)};
+$("#searchBtn").onclick=function(){search().catch(function(e){show("تعذر الاتصال: "+e.message)})};
+$("#section").onchange=function(){fillLocations()};
+$("#q").addEventListener("keydown",function(e){if(e.key==="Enter")$("#searchBtn").click()});
+render(session&&session.user);
+if(session&&session.access_token){api("/auth/v1/user").then(async function(out){if(out.r.ok)render(out.d);else if(await refresh())render(session.user);else{save(null);render(null)}}).catch(function(){})}
+</script></body></html>
